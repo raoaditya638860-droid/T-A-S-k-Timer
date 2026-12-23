@@ -1,0 +1,144 @@
+# T-A-S-k-Timer <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Timer</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+body{background:#0f172a;color:#e2e8f0;padding:16px;max-width:600px;margin:auto}
+h1{font-size:22px;margin-bottom:12px}
+.score{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}
+.score b{font-size:28px;color:#38bdf8}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:10px;border:0;border-radius:8px;background:#1e293b;color:#e2e8f0;font-size:14px}
+.tabs button.on{background:#38bdf8;color:#0f172a;font-weight:700}
+.add{display:flex;flex-direction:column;gap:8px;background:#1e293b;padding:12px;border-radius:12px;margin-bottom:14px}
+.add input{padding:10px;border-radius:8px;border:0;font-size:15px}
+.row{display:flex;gap:8px}
+.row input{flex:1}
+.add button{padding:12px;border:0;border-radius:8px;background:#22c55e;color:#fff;font-size:16px;font-weight:700}
+.task{background:#1e293b;border-radius:12px;padding:12px;margin-bottom:10px}
+.task.done{border-left:5px solid #22c55e;opacity:.7}
+.task.missed{border-left:5px solid #ef4444}
+.task.run{border-left:5px solid #38bdf8}
+.name{font-size:16px;margin-bottom:6px}
+.clock{font-size:30px;font-weight:800;color:#38bdf8;letter-spacing:1px}
+.task.missed .clock{color:#ef4444}
+.btns{display:flex;gap:8px;margin-top:8px}
+.btns button{flex:1;padding:10px;border:0;border-radius:8px;font-size:14px;color:#fff}
+.ok{background:#22c55e}.del{background:#475569}
+.hist{background:#1e293b;border-radius:12px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between}
+.hist span{color:#94a3b8;font-size:13px}
+.small{color:#94a3b8;font-size:12px;margin-top:4px}
+</style>
+</head>
+<body>
+<h1>Task Timer</h1>
+<div class="score"><div>Total points<div class="small">Done +10, missed -10</div></div><b id="pts">0</b></div>
+<div class="tabs">
+<button id="t0" class="on" onclick="tab(0)">Today</button>
+<button id="t1" onclick="tab(1)">Week</button>
+<button id="t2" onclick="tab(2)">Month</button>
+<button id="t3" onclick="tab(3)">Year</button>
+</div>
+<div id="addbox" class="add">
+<input id="name" placeholder="Task name">
+<div class="row">
+<input id="hh" type="number" min="0" placeholder="Hours">
+<input id="mm" type="number" min="0" placeholder="Minutes">
+</div>
+<button onclick="addTask()">Start timer</button>
+</div>
+<div id="list"></div>
+<script>
+let tasks=JSON.parse(localStorage.getItem('tasks')||'[]');
+let cur=0;
+function save(){localStorage.setItem('tasks',JSON.stringify(tasks))}
+function pts(){return tasks.reduce((s,t)=>s+(t.status=='done'?10:t.status=='missed'?-10:0),0)}
+function addTask(){
+ const n=document.getElementById('name').value.trim();
+ const h=+document.getElementById('hh').value||0;
+ const m=+document.getElementById('mm').value||0;
+ const ms=(h*60+m)*60000;
+ if(!n||ms<=0){alert('Enter a name and a time');return}
+ tasks.push({id:Date.now(),name:n,start:Date.now(),end:Date.now()+ms,status:'run',nag:0});
+ document.getElementById('name').value='';
+ document.getElementById('hh').value='';
+ document.getElementById('mm').value='';
+ if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();
+ save();render();
+}
+function done(id){const t=tasks.find(x=>x.id==id);if(t&&t.status=='run'){t.status='done';t.doneAt=Date.now();save();render()}}
+function del(id){tasks=tasks.filter(x=>x.id!=id);save();render()}
+function fmt(ms){
+ const s=Math.floor(Math.abs(ms)/1000);
+ const h=String(Math.floor(s/3600)).padStart(2,'0');
+ const m=String(Math.floor(s%3600/60)).padStart(2,'0');
+ const x=String(s%60).padStart(2,'0');
+ return h+':'+m+':'+x;
+}
+function notify(t,msg){
+ if('Notification' in window&&Notification.permission==='granted'){new Notification('Task Timer',{body:msg});}
+ if(navigator.vibrate)navigator.vibrate([300,150,300]);
+}
+function tab(i){
+ cur=i;
+ for(let k=0;k<4;k++)document.getElementById('t'+k).className=k==i?'on':'';
+ document.getElementById('addbox').style.display=i==0?'flex':'none';
+ render();
+}
+function inRange(t){
+ const d=new Date(t.start),n=new Date();
+ if(cur==0)return d.toDateString()==n.toDateString();
+ if(cur==1){return n-d<7*86400000}
+ if(cur==2)return d.getMonth()==n.getMonth()&&d.getFullYear()==n.getFullYear();
+ return d.getFullYear()==n.getFullYear();
+}
+function render(){
+ document.getElementById('pts').textContent=pts();
+ const list=document.getElementById('list');
+ const items=tasks.filter(inRange).sort((a,b)=>b.start-a.start);
+ if(cur==0){
+  list.innerHTML=items.map(t=>{
+   const left=t.end-Date.now();
+   const cls=t.status=='run'?(left<0?'missed':'run'):t.status;
+   return '<div class="task '+cls+'"><div class="name">'+t.name+'</div>'+
+   '<div class="clock" data-id="'+t.id+'">'+(t.status=='run'?fmt(left):t.status=='done'?'DONE':'MISSED')+'</div>'+
+   (t.status=='run'?'<div class="btns"><button class="ok" onclick="done('+t.id+')">Mark done</button><button class="del" onclick="del('+t.id+')">Delete</button></div>':'<div class="btns"><button class="del" onclick="del('+t.id+')">Delete</button></div>')+'</div>';
+  }).join('')||'<div class="small">No tasks today</div>';
+ }else{
+  const d=items.filter(t=>t.status=='done').length;
+  const m=items.filter(t=>t.status=='missed').length;
+  const p=items.filter(t=>t.status=='run').length;
+  list.innerHTML='<div class="hist"><div>Completed<br><span>'+d+' tasks</span></div><b>+'+d*10+'</b></div>'+
+  '<div class="hist"><div>Missed<br><span>'+m+' tasks</span></div><b>-'+m*10+'</b></div>'+
+  '<div class="hist"><div>Running<br><span>'+p+' tasks</span></div><b>'+p+'</b></div>'+
+  items.map(t=>'<div class="hist"><div>'+t.name+'<br><span>'+new Date(t.start).toLocaleDateString('en-IN')+'</span></div><b>'+(t.status=='done'?'DONE':t.status=='missed'?'MISSED':'RUNNING')+'</b></div>').join('');
+ }
+}
+setInterval(()=>{
+ let changed=false;
+ tasks.forEach(t=>{
+  if(t.status!='run')return;
+  const left=t.end-Date.now();
+  if(left<=0){
+   t.status='missed';changed=true;
+   notify(t,t.name+' not completed! -10 points');
+  }else{
+   const el=document.querySelector('[data-id="'+t.id+'"]');
+   if(el)el.textContent=fmt(left);
+   const mins=Math.floor(left/60000);
+   if(mins<=5&&t.nag<Math.max(1,6-mins)&&left%60000<1500){t.nag++;notify(t,t.name+': only '+(mins+1)+' minutes left!');}
+  }
+ });
+ if(changed){save();render()}
+},1000);
+setInterval(()=>{
+ const m=tasks.filter(t=>t.status=='missed'&&new Date(t.start).toDateString()==new Date().toDateString());
+ if(m.length)notify(null,'Remember, you did not complete '+m.length+' task(s) today!');
+},600000);
+render();
+</script>
+</body>
+</html>
